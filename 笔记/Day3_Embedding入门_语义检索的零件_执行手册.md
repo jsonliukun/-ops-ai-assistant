@@ -134,6 +134,17 @@ export HF_ENDPOINT=https://hf-mirror.com
 
 > 🧠 模型只下载一次，会缓存到本地（`C:\Users\你\.cache\huggingface`）。之后每次加载都是从本地读，**完全离线**。
 
+### 2.3 ⚠️ Windows 必做：强制 UTF-8（否则脚本里的 emoji 会崩）
+
+Windows 终端默认是 GBK 编码，本项目脚本里有 emoji（⏳✅🔍），不设 UTF-8 会报 `UnicodeEncodeError`。**一劳永逸**地设一次：
+
+```powershell
+# PowerShell 永久设，之后所有脚本都不再踩这个坑（设完重开终端）
+[System.Environment]::SetEnvironmentVariable('PYTHONUTF8','1','User')
+```
+
+> 代码里我也加了 `sys.stdout.reconfigure(encoding="utf-8")` 兜底，两道保险，哪个生效都行。
+
 ---
 
 ## 🛠 第三步：写 embed.py（今日核心产出）
@@ -150,6 +161,9 @@ Day 3 核心产出：本地中文 Embedding 模块
     cosine_similarity(a, b)-> 算两个向量的余弦相似度
 设计原则：模型只加载一次，函数可被其他文件 import 复用。
 """
+import sys
+sys.stdout.reconfigure(encoding="utf-8")   # ← Windows 终端默认 GBK，emoji 会崩，强制 UTF-8
+
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
@@ -391,7 +405,8 @@ git push
 
 | 问题 | 可能原因 | 解决办法 |
 |------|---------|---------|
-| 下载模型卡住/超时 | 直连 HuggingFace 慢 | 设镜像 `export HF_ENDPOINT=https://hf-mirror.com` 后重跑 |
+| `UnicodeEncodeError: 'gbk' codec can't encode '⏳'` | **Windows 终端默认 GBK，代码里的 emoji 编不出来，print 那行直接崩——跟模型无关！** | ①脚本顶部加 `import sys` + `sys.stdout.reconfigure(encoding="utf-8")`；②或永久设环境变量 `PYTHONUTF8=1`（PowerShell：`[System.Environment]::SetEnvironmentVariable('PYTHONUTF8','1','User')` 后重开终端）|
+| 下载模型卡住/超时 / `couldn't connect to hf-mirror.com ... couldn't find in cached files` | 直连 HuggingFace 慢，模型又没下载过 | 设镜像 `export HF_ENDPOINT=https://hf-mirror.com`，**在能联网的终端**重跑下载 |
 | `No module named 'sentence_transformers'` | 没装或 venv 没激活 | 确认 `(venv)`，重跑 `pip install sentence-transformers` |
 | 安装 `torch` 极慢 | torch 包很大 | 耐心等；或用清华源 `pip install -i https://pypi.tuna.tsinghua.edu.cn/simple sentence-transformers` |
 | 第一次加载等很久 | 在下载+加载模型 | 正常，只有首次慢；之后秒加载 |

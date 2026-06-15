@@ -1,0 +1,18 @@
+{
+  "腾讯视频": {
+    "name": "腾讯视频",
+    "category": "娱乐",
+    "license": "免费",
+    "risk_level": "低",
+    "reason": "腾讯官方出品，个人免费使用，企业使用需注意版权合规",
+    "_tokens": 253,
+    "_from_cache": false
+  },
+  "AutoCAD": {
+    "name": "AutoCAD",
+    "category": "设计软件",
+    "license": "收费",
+    "risk_level": "高",
+    "reason": "商业软件，需购买正版授权，未经授权使用构成侵权"
+  }
+}
