@@ -1,15 +1,17 @@
 """
-Day 5 核心产出：运维问答助手 v1（RAG）
-链路：检索相关笔记 → 拼进 prompt → 调 DeepSeek → 照着资料回答
-复用：Day4 的 retriever.py（检索）+ Day1 的 DeepSeek 调用方式。
+Day 6 核心产出：不瞎编、带出处的运维问答助手 v2
+在 Day5 基础上加三道安全锁：
+  ① prompt 约束：只能根据资料回答，没有就说"无法回答"，绝不编造
+  ② 相似度阈值兜底：检索最高分太低就直接回绝，连 API 都不调
+  ③ 标注出处：回答末尾列出参考了哪几段笔记
 用法：python rag.py "用户登录云桌面失败怎么排查"
 """
 import os
 import sys
 from openai import OpenAI
-from retriever import build_index, search   # ← 复用 Day4 的检索内核
+from chroma_retriever import build_index,search
 
-# ── 1. 建大模型客户端（和 Day1 一样）──
+# ── 1. 建大模型客户端 ──
 api_key = os.getenv("DEEPSEEK_API_KEY")
 if not api_key:
     print("❌ 未找到 DEEPSEEK_API_KEY 环境变量（见 Day1 手册）")
@@ -17,51 +19,72 @@ if not api_key:
 
 client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
 
-# ── 2. 启动时构建一次索引（扫描 知识库/ 下所有 .md，切分+向量化）──
-chunks, vectors = build_index()   # 默认扫描整个 知识库/ 文件夹
+# ── 2. 启动时构建一次索引 ──
+collection = build_index()
+
+# 相似度低于这个分，认为"没有相关资料"。按你的笔记实测调整（见 Day6 手册第五步）
+MIN_SCORE = 0.35
+
+# ── 3. 第一道锁：把"防瞎编"的规矩写进 system prompt ──
+SYSTEM_PROMPT = """你是一个严谨的运维知识助手。你必须严格遵守以下规则：
+1. 只能根据【资料】里的内容回答，禁止使用资料之外的任何知识。
+2. 如果【资料】里没有足够信息回答用户的问题，就明确回答"根据现有笔记，我无法回答这个问题"，
+   绝对不要编造、猜测或用通用常识硬凑答案。
+3. 回答要具体、可执行，条理清晰，用中文。
+"""
 
 
 def answer(question: str, k: int = 3) -> str:
-    """RAG 核心：检索 → 拼 prompt → 生成答案。"""
+    """RAG v2：检索 → 阈值兜底 → 带约束的 prompt → 生成 → 附上出处。"""
 
     # ① 检索：找最相关的 k 段笔记
-    results = search(question, chunks, vectors, k=k)
+    results = search(question, collection, k=k)
 
-    # 把检索到的几段拼成"资料"
+    # ── 第二道锁：相似度阈值兜底 ──
+    #    最高分都低于阈值 = 压根没相关资料，直接回绝，连 API 都不调（省钱 + 杜绝瞎编）
+    top_score = results[0][0] if results else 0
+    if top_score < MIN_SCORE:
+        return (f"根据现有笔记，我没有找到与「{question}」相关的资料，无法回答。\n"
+                f"（最相关的一段相似度仅 {top_score:.2f}，低于阈值 {MIN_SCORE}）")
+
+    # 把检索到的几段拼成"资料"，编号方便引用
     context = "\n\n".join(
         [f"[资料{i}] {chunk}" for i, (score, chunk) in enumerate(results, 1)]
     )
 
-    # ② 拼 prompt：把资料和问题摆在模型面前
-    user_prompt = f"""请根据下面提供的资料，回答用户的问题。
+    # ② 拼 prompt（资料 + 问题）
+    user_prompt = f"""请严格根据下面提供的资料，回答用户的问题。
 
 【资料】
 {context}
 
 【用户问题】
 {question}
-
-要求：
-1. 根据上面的资料组织答案，给出具体、可执行的排查步骤。
-2. 答案用中文，条理清晰。
 """
 
     messages = [
-        {
-            "role": "system",
-            "content": "你是一个经验丰富的运维工程师助手，擅长根据给定资料给出清晰的排障步骤。",
-        },
+        {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": user_prompt},
     ]
 
-    # ③ 调大模型生成答案（temperature=0 求稳）
+    # ③ 调大模型生成答案
     response = client.chat.completions.create(
         model="deepseek-chat",
         messages=messages,
         temperature=0,
         max_tokens=1500,
     )
-    return response.choices[0].message.content
+    ai_answer = response.choices[0].message.content
+
+    # ── 第三道锁：在答案末尾标注出处（取每段的标题行）──
+    sources = []
+    for i, (score, chunk) in enumerate(results, 1):
+        # 每段第一行就是它的标题，如 "### 7.1 用户无法登录"
+        heading = chunk.split("\n")[0].lstrip("# ").strip()
+        sources.append(f"  [资料{i}] {heading}（相似度 {score:.2f}）")
+    citation = "\n".join(sources)
+
+    return f"{ai_answer}\n\n{'─' * 50}\n📎 参考来源：\n{citation}"
 
 
 # ── 命令行入口 ──

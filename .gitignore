@@ -27,3 +27,4 @@ desktop.ini
 *.log
 *.tmp
 *.json   # 注意：如果你要提交缓存文件，把这条去掉或细化
+chroma_db/
