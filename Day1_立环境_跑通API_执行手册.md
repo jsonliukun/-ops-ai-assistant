@@ -155,6 +155,7 @@ venv\Scripts\Activate.ps1
 在项目根目录新建 `.gitignore`，复制以下内容：
 
 ```gitignore
+cat > .gitignore <<'EOF'
 # 虚拟环境
 venv/
 .venv/
@@ -184,6 +185,7 @@ desktop.ini
 *.log
 *.tmp
 *.json   # 注意：如果你要提交缓存文件，把这条去掉或细化
+EOF
 ```
 
 > 🧠 **核心原则：** 凡是能"生成"/"下载"/"安装"出来的东西都不进 git，只有你手写的源码进。
@@ -414,7 +416,7 @@ git commit -m "Day 1: 立环境 + 跑通 DeepSeek API，含单轮和多轮对话
 
 # 在 GitHub 网页上创建新仓库 ops-ai-assistant（不要勾选 README）
 # 然后：
-git remote add origin https://github.com/你的用户名/ops-ai-assistant.git
+git remote add origin https://github.com/jsonliukun/-ops-ai-assistant.git
 git branch -M main
 git push -u origin main
 ```
